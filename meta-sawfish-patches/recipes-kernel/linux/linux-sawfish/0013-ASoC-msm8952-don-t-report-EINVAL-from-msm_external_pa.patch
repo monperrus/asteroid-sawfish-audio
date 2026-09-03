@@ -1,0 +1,47 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Martin Monperrus <martin.monperrus@gnieh.org>
+Date: Wed, 3 Sep 2026 22:30:00 +0200
+Subject: [PATCH] ASoC: msm8952: don't report -EINVAL from msm_external_pa_put
+
+msm_external_pa_put() initialises ret to -EINVAL and only ever assigns
+it inside the atomic_inc_return(&quat_mi2s_clk_ref) == 1 and
+atomic_dec_return(...) == 0 branches. Any write that does not cross that
+boundary therefore returns -EINVAL to user space even though the control
+was accepted and the stored value did change, and the disable path
+returns an error even when it ran, because msm_gpioset_suspend() fails
+with "Invalid call to de activate gpios" when the gpio set is not
+currently active.
+
+The audio HAL writes this control ("Initial external PA") repeatedly
+while setting up a stream, so in practice almost every write reports a
+failure. That makes the control unusable for anything that checks the
+return value, and it makes the reference count impossible to reason
+about from user space, since a successful write and a rejected one are
+indistinguishable.
+
+Report success for an accepted write. The reference counting and the
+clock sequencing are unchanged, so this alters no audio behaviour; it
+only stops the control from lying about the outcome.
+
+Upstream-Status: Inappropriate [vendor kernel]
+---
+diff --git a/sound/soc/msm/msm8952.c b/sound/soc/msm/msm8952.c
+--- a/sound/soc/msm/msm8952.c
++++ b/sound/soc/msm/msm8952.c
+@@ -1171,7 +1171,7 @@
+ 
+ int msm_external_pa_put(struct snd_kcontrol *kcontrol, struct snd_ctl_elem_value *ucontrol)
+ {
+-	int ret = -EINVAL;
++	int ret = 0;
+ 	int rate = 0, val = 0;
+ 	void __iomem *mic_ctl = NULL;
+ 	struct afe_clk_cfg *afe_cfg = NULL;
+@@ -1238,6 +1238,7 @@
+ 			ret = msm_gpioset_suspend(CLIENT_WCD_INT, "quat_i2s");
+ 			if (ret < 0) {
+ 				pr_err("%s: gpio set cannot be de-activated %sd", __func__, "quat_i2s");
++				ret = 0;
+ 			}
+ 			msm8952_tfa98xx_i2c_gpio_free();
+ 		}
