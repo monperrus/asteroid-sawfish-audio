@@ -5,7 +5,9 @@ Working speaker and microphone on the Huawei Watch 2 (`sawfish`) running
 
 This repository contains the step-by-step procedure, the tools it needs, and
 the same fixes packaged as patches for
-[AsteroidOS/meta-smartwatch](https://github.com/AsteroidOS/meta-smartwatch).
+[AsteroidOS/meta-smartwatch](https://github.com/AsteroidOS/meta-smartwatch),
+proposed upstream as
+[meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345).
 
 Both the speaker and the microphone work. The microphone needs nothing beyond
 bringing the sound card up. The speaker additionally needs one manual step per
@@ -264,7 +266,7 @@ no `SPKS`, `OCDS` or `CLIPS`. Idle, the amplifier sits powered down with
 | `extpa-refcount.py` | Parks the machine driver's `quat_mi2s_clk_ref` counter. Debugging only. |
 | `patch-afe-clk-ver.py` | Step 0.2. Patches the devicetree inside a boot image. |
 | `tetris.py` | Generates `tetris.wav`, a chiptune Tetris theme. Stdlib only. |
-| `meta-sawfish-patches/` | The same fixes as proper AsteroidOS recipe patches. |
+| `meta-sawfish-patches/` | The same fixes as proper AsteroidOS recipe patches, proposed upstream as [meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345). |
 
 ## Verifying end to end without listening
 

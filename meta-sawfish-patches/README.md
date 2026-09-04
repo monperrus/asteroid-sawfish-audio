@@ -1,9 +1,13 @@
 # AsteroidOS `meta-sawfish` audio patches
 
 Changes for [AsteroidOS/meta-smartwatch](https://github.com/AsteroidOS/meta-smartwatch)
-that make audio work on the Huawei Watch 2 (`sawfish`). Two of the three are
-verified on hardware; the third is a correctness fix that changes no audio
-behaviour.
+that make audio work on the Huawei Watch 2 (`sawfish`).
+
+**Upstream: [AsteroidOS/meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345).**
+
+That pull request carries the first two changes below, the ones with hardware
+evidence behind them. The third is kept here but deliberately held back from
+it, because nothing has compiled it yet.
 
 ## Contents
 
@@ -13,6 +17,12 @@ recipes-kernel/linux/linux-sawfish/0013-ASoC-msm8952-don-t-report-EINVAL-from-ms
 recipes-kernel/linux/linux-sawfish_n.bb.diff      # adds both to SRC_URI
 recipes-android/android/android/60-i2c.rules      # replaces the existing file
 ```
+
+| Change | Hardware evidence | In #345 |
+| --- | --- | --- |
+| `0012` devicetree, V2 AFE clock API | yes | yes |
+| `60-i2c.rules` | yes | yes |
+| `0013` `msm_external_pa_put()` return value | none | no |
 
 Both kernel patches apply with `patch -p1` to a pristine checkout of
 `git://android.googlesource.com/kernel/msm` at the recipe's
@@ -53,7 +63,7 @@ and `module-droid-card` never loads, so PulseAudio has no audio devices. The
 replacement narrows the mode from world-writable to the `audio` group, which
 `ceres` is already a member of.
 
-## 3. `msm_external_pa_put()` return value (correctness only)
+## 3. `msm_external_pa_put()` return value (correctness only, not in #345)
 
 The function initialises `ret = -EINVAL` and only assigns it inside the
 reference-count transition branches, so an accepted write that does not cross
@@ -62,6 +72,11 @@ ran because `msm_gpioset_suspend()` fails when the gpio set is not active.
 The HAL writes this control repeatedly, so in practice nearly every write
 lies about its outcome. The patch reports success for an accepted write and
 leaves the reference counting and clock sequencing untouched.
+
+This one is **not** in #345. The bug it describes was observed from user
+space, but the fix itself has never been compiled or run: the watch runs a
+stock kernel with one devicetree value changed, so this code path on it is
+upstream's. It is worth proposing separately once a build has exercised it.
 
 ## Applying
 
@@ -72,6 +87,13 @@ cp .../recipes-kernel/linux/linux-sawfish/00*.patch meta-sawfish/recipes-kernel/
 cp .../recipes-android/android/android/60-i2c.rules meta-sawfish/recipes-android/android/android/
 git apply .../recipes-kernel/linux/linux-sawfish_n.bb.diff
 bitbake linux-sawfish
+```
+
+That applies all three. For only what is proposed upstream, take the branch
+behind #345 instead:
+
+```sh
+git fetch https://github.com/monperrus/meta-smartwatch.git sawfish-audio
 ```
 
 ## Known remaining gap
