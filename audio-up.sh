@@ -41,4 +41,30 @@ cat /proc/asound/cards
 
 say "5. the TFA98xx amplifier is on i2c-5; PulseAudio runs as ceres"
 chmod 0666 /dev/i2c-5
+
+# With the card bound, PulseAudio segfaults on its 20 s idle exit and
+# Restart=on-failure respawns it forever -- a loop that costs ~19 s of blocked
+# suspend per minute. Must be in place before PulseAudio is restarted.
+say "6. stop PulseAudio exiting on idle (battery: see README, 'Battery')"
+DROPIN=/etc/pulse/daemon.conf.d/50-asteroid-no-idle-exit.conf
+SRC="$(dirname "$0")/pulse/50-asteroid-no-idle-exit.conf"
+mkdir -p "$(dirname "$DROPIN")"
+if [ -e "$SRC" ]; then
+    # Running from a checkout: install the documented copy.
+    cp "$SRC" "$DROPIN"
+elif ! grep -qs '^exit-idle-time' "$DROPIN"; then
+    # This script is normally pushed to the watch on its own, without the rest
+    # of the repository, so it has to be able to write the setting itself.
+    cat > "$DROPIN" <<'EOF'
+# Installed by audio-up.sh. Canonical copy, with the full explanation, is
+# pulse/50-asteroid-no-idle-exit.conf in the asteroid-sawfish-audio repo.
+#
+# PulseAudio segfaults on its 20 s idle exit once the droid card is bound, and
+# the user unit's Restart=on-failure respawns it forever.
+exit-idle-time = -1
+EOF
+fi
+grep -h '^exit-idle-time' "$DROPIN" 2>/dev/null \
+    || echo "warning: could not install $DROPIN -- expect a respawn loop"
+
 exit 0

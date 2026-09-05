@@ -119,12 +119,19 @@ What `audio-up.sh` does, and why each step is required:
    earlier in the same uptime, APR is left at `UP` rather than `DOWN`, this
    write becomes a silent no-op, and the card will never appear. Reboot and
    start over if that happens.
-4. **Bind the codec:** `echo msm8x16_wcd_codec-14 > /sys/bus/spmi/drivers/wcd-spmi-core/bind`.
-   Binding this one triggers a deferred-probe retry that binds `-13` by
+4. **Bind the codec, then the card.**
+   `echo msm8x16_wcd_codec-14 > /sys/bus/spmi/drivers/wcd-spmi-core/bind`:
+   binding this one triggers a deferred-probe retry that binds `-13` by
    itself, and the codec then registers. Nothing re-runs the deferred probes
-   on its own this late in boot, which is why the bind is manual.
-5. **Bind the card:** `echo 7702000.sound > /sys/bus/platform/drivers/msm8952-asoc-wcd/bind`.
-6. **`chmod 0666 /dev/i2c-5`** (step 0.1).
+   on its own this late in boot, which is why the bind is manual. Then
+   `echo 7702000.sound > /sys/bus/platform/drivers/msm8952-asoc-wcd/bind`.
+5. **`chmod 0666 /dev/i2c-5`** (step 0.1).
+6. **Install `/etc/pulse/daemon.conf.d/50-asteroid-no-idle-exit.conf`.**
+   Without it PulseAudio enters a respawn loop as soon as the card exists, at
+   a cost of roughly three times the watch's idle power. See
+   [Battery](#battery). The script writes the file itself if the repo's
+   `pulse/` directory is not beside it, which is the normal case when only
+   `audio-up.sh` was pushed to the watch.
 
 Verify:
 
@@ -146,7 +153,9 @@ found:cdc-vdd-spkdrv`, `codec dai ... failed`.
 ## Step 2 — Start PulseAudio
 
 PulseAudio starts at boot, before the card exists, so it comes up with only a
-null sink. Restart it now that the card is there:
+null sink. Restart it now that the card is there — but only after step 6 of
+`audio-up.sh` has installed `50-asteroid-no-idle-exit.conf`, or PulseAudio
+enters a respawn loop that burns the battery (see [Battery](#battery)):
 
 ```sh
 adb shell 'for p in $(ps -A -o pid,comm | grep pulseaudio | awk "{print \$1}"); do kill -9 $p; done
@@ -254,6 +263,57 @@ no `SPKS`, `OCDS` or `CLIPS`. Idle, the amplifier sits powered down with
 
 ---
 
+## Battery
+
+**Binding the card without `pulse/50-asteroid-no-idle-exit.conf` in place
+costs roughly three times the watch's whole idle power budget.** The drop-in
+is installed by step 6 of `audio-up.sh`; do not skip it.
+
+PulseAudio's default `exit-idle-time` is 20 s. With the droid card bound it
+segfaults on that idle exit — in the vendor TFA98xx HAL teardown — and the
+user unit's `Restart=on-failure` starts it again immediately:
+
+```text
+pulseaudio[27197]: PrintAssert:tfaRunColdStartup (tfa98xxRuntime.c:560) WaitForState_TimedOut
+systemd[592]: pulseaudio.service: Main process exited, code=dumped, status=11/SEGV
+systemd[592]: pulseaudio.service: Scheduled restart job, restart counter is at 27.
+```
+
+That is a permanent ~21 s respawn loop. Each start re-runs
+`tfaRunColdStartup`, which times out after ~5.4 s holding the MI2S mclk and
+the TFA i2c gpios, and takes an `mce` CPU keepalive that blocks suspend. Both
+halves are visible from the outside:
+
+```sh
+# who is holding the CPU awake, per minute
+journalctl --since '-10 min' | grep cka_session_finish | grep pulseaudio
+# the audio path opening with nothing playing
+dmesg | grep msm8952_tfa98xx_i2c_gpio_request
+```
+
+Measured on 2026-09-05, idle, no clients, screen off:
+
+| | respawns | CPU keepalive | audio-path opens |
+| --- | --- | --- | --- |
+| card bound, stock config | ~3 / min | **~19 s of every 60 s** | 12 / min |
+| card bound, drop-in installed | 0 | 0 | 0 (195 s observed) |
+
+With the drop-in the sinks reach `SUSPENDED` and stay there, and playback
+still works — the amplifier comes up normally, because a sink suspended by
+PulseAudio's own idle timeout is resumed automatically.
+
+Two caveats. The segfault itself is still there and still unreported; this
+only stops the daemon walking into it. And the drain the loop caused has not
+yet been separated from the modem's, which `audio-up.sh` also brings up — the
+A/B against the 14.45 %/h baseline is in
+[../battery-tests.md](../battery-tests.md).
+
+Symptom to recognise: `pactl list short sinks` shows `IDLE` rather than
+`SUSPENDED` with zero clients connected, and `pgrep pulseaudio` returns a
+different PID every time you run it.
+
+---
+
 ## Files
 
 | File | What it does |
@@ -266,6 +326,7 @@ no `SPKS`, `OCDS` or `CLIPS`. Idle, the amplifier sits powered down with
 | `extpa-refcount.py` | Parks the machine driver's `quat_mi2s_clk_ref` counter. Debugging only. |
 | `patch-afe-clk-ver.py` | Step 0.2. Patches the devicetree inside a boot image. |
 | `tetris.py` | Generates `tetris.wav`, a chiptune Tetris theme. Stdlib only. |
+| `pulse/50-asteroid-no-idle-exit.conf` | Stops PulseAudio exiting on idle, which it does by segfaulting. See "Battery". |
 | `meta-sawfish-patches/` | The same fixes as proper AsteroidOS recipe patches, proposed upstream as [meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345). |
 
 ## Verifying end to end without listening
