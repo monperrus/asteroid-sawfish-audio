@@ -37,6 +37,11 @@ while [ ! -e /sys/devices/platform/soc/7702000.sound/driver ] && [ $i -lt 5 ]; d
     echo 7702000.sound > /sys/bus/platform/drivers/msm8952-asoc-wcd/bind 2>/dev/null
     i=$((i + 1)); sleep 1
 done
+# The driver link appears before ALSA registers the card: wait for the card.
+i=0
+while ! grep -q '^ *[0-9]' /proc/asound/cards && [ $i -lt 10 ]; do
+    i=$((i + 1)); sleep 0.5
+done
 cat /proc/asound/cards
 
 say "5. the TFA98xx amplifier is on i2c-5; PulseAudio runs as ceres"
