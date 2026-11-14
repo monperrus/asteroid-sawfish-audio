@@ -3,11 +3,13 @@
 Changes for [AsteroidOS/meta-smartwatch](https://github.com/AsteroidOS/meta-smartwatch)
 that make audio work on the Huawei Watch 2 (`sawfish`).
 
-**Upstream: [AsteroidOS/meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345).**
+**Upstream: [AsteroidOS/meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345),
+merged 2026-10-27.**
 
-That pull request carries the first two changes below, the ones with hardware
-evidence behind them. The third is kept here but deliberately held back from
-it, because nothing has compiled it yet.
+That pull request carried the first two changes below, the ones with hardware
+evidence behind them; both are now in meta-smartwatch, so on a current checkout
+only `0013` still applies. The third is kept here but deliberately held back,
+because nothing has compiled it yet.
 
 ## Contents
 
@@ -18,7 +20,7 @@ recipes-kernel/linux/linux-sawfish_n.bb.diff      # adds both to SRC_URI
 recipes-android/android/android/60-i2c.rules      # replaces the existing file
 ```
 
-| Change | Hardware evidence | In #345 |
+| Change | Hardware evidence | Merged in #345 |
 | --- | --- | --- |
 | `0012` devicetree, V2 AFE clock API | yes | yes |
 | `60-i2c.rules` | yes | yes |
@@ -89,12 +91,9 @@ git apply .../recipes-kernel/linux/linux-sawfish_n.bb.diff
 bitbake linux-sawfish
 ```
 
-That applies all three. For only what is proposed upstream, take the branch
-behind #345 instead:
-
-```sh
-git fetch https://github.com/monperrus/meta-smartwatch.git sawfish-audio
-```
+That is for a meta-smartwatch checkout older than #345. On a current one,
+`0012` and `60-i2c.rules` are already there: copy only `0013` and add only it
+to `SRC_URI`.
 
 ## Known remaining gap
 

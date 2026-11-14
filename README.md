@@ -5,9 +5,12 @@ Working speaker and microphone on the Huawei Watch 2 (`sawfish`) running
 
 This repository contains the step-by-step procedure, the tools it needs, and
 the same fixes packaged as patches for
-[AsteroidOS/meta-smartwatch](https://github.com/AsteroidOS/meta-smartwatch),
-proposed upstream as
-[meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345).
+[AsteroidOS/meta-smartwatch](https://github.com/AsteroidOS/meta-smartwatch).
+The devicetree fix and the i2c udev rule are **merged upstream** as
+[meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345)
+(2026-10-27): a `sawfish` image built after that date already has both, and
+Step 0 below is only for older images. Check with the `od` command at the end
+of 0.2; `2` (or no such file) means the image is fixed.
 
 Both the speaker and the microphone work. The microphone needs nothing beyond
 bringing the sound card up. The speaker additionally needs one manual step per
@@ -89,8 +92,10 @@ adb shell 'od -An -tu4 --endian=big /proc/device-tree/soc/sound/qcom,msm-afe-clk
 # expect: 2
 ```
 
-The proper form of this change for AsteroidOS is a devicetree source patch in
-the kernel recipe; see [meta-sawfish-patches/](meta-sawfish-patches/).
+On images built from meta-smartwatch after #345 the property is deleted from
+the board overlay, so the file is absent and the driver defaults to V2; this
+step is not needed there. The source patch is in
+[meta-sawfish-patches/](meta-sawfish-patches/).
 
 ---
 
@@ -327,7 +332,7 @@ different PID every time you run it.
 | `patch-afe-clk-ver.py` | Step 0.2. Patches the devicetree inside a boot image. |
 | `tetris.py` | Generates `tetris.wav`, a chiptune Tetris theme. Stdlib only. |
 | `pulse/50-asteroid-no-idle-exit.conf` | Stops PulseAudio exiting on idle, which it does by segfaulting. See "Battery". |
-| `meta-sawfish-patches/` | The same fixes as proper AsteroidOS recipe patches, proposed upstream as [meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345). |
+| `meta-sawfish-patches/` | The same fixes as proper AsteroidOS recipe patches; `0012` and `60-i2c.rules` merged upstream as [meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345). |
 
 ## Verifying end to end without listening
 
