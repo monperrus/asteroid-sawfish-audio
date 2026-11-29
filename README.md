@@ -307,7 +307,12 @@ cannot read the unit's `ActiveState` itself.
 `on-off/50-watch-audio.rules` lets `ceres` start, stop and restart this one
 unit through polkit, so the UI (the launcher runs as `ceres`) can switch it
 over D-Bus: `org.freedesktop.systemd1.Manager.StartUnit/StopUnit`
-(`"watch-audio.service", "replace"`).
+(`"watch-audio.service", "replace"`). A quick-panel tile doing this (swipe
+down from the watchface, microphone tile on the slider's second page) is in
+the launcher branch
+[`audio-toggle`](https://github.com/monperrus/asteroid-launcher/tree/audio-toggle)
+of monperrus/asteroid-launcher (`src/qml/quickpanel/QuickPanel.qml`,
+`audioToggleComponent`).
 
 Off stops the Q6 for everything that uses it, including LTE.
 
