@@ -1,0 +1,35 @@
+#!/bin/sh
+# Bring the sawfish sound card up: ExecStart of watch-audio.service (root).
+#
+# audio-up.sh (this repository's, installed next to this script)
+# starts rmtfs, boots the Q6 through boot_adsp, binds codec and card on the
+# first run of a boot, and installs the PulseAudio no-idle-exit drop-in; it is
+# safe to rerun. PulseAudio is then restarted as ceres so it picks up the card.
+# Exits non-zero unless PulseAudio ends up with the microphone source.
+set -u
+here=$(dirname "$0")
+S=/sys/bus/msm_subsys/devices/subsys2
+# The quick panel's audio toggle reads this dconf key (ceres's dconf).
+set_state() {
+    runuser -u ceres -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+        dconf write /desktop/asteroid/quickpanel/watch-audio-state "'$1'" 2>/dev/null || true
+}
+fail() { echo "watch-audio-up: $*" >&2; set_state inactive; exit 1; }
+set_state activating
+
+sh "$here/audio-up.sh" >/dev/null || fail "audio-up.sh failed"
+[ "$(cat $S/state)" = ONLINE ] || fail "modem is $(cat $S/state)"
+
+rm -f /run/user/1000/pulse/pid /etc/pulse/client.conf.d/50-watch-audio-off.conf
+runuser -u ceres -- env XDG_RUNTIME_DIR=/run/user/1000 \
+    systemctl --user restart pulseaudio.socket pulseaudio.service
+i=0
+while :; do
+    runuser -u ceres -- env XDG_RUNTIME_DIR=/run/user/1000 pactl list short sources 2>/dev/null \
+        | grep -q source.droid && break
+    i=$((i + 1))
+    [ "$i" -ge 20 ] && fail "PulseAudio has no source.droid"
+    sleep 0.5
+done
+set_state active
+echo "watch-audio-up: modem ONLINE, PulseAudio has the card"

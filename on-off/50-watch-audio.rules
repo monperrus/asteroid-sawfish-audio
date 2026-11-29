@@ -1,0 +1,13 @@
+// /etc/polkit-1/rules.d/50-watch-audio.rules
+// The launcher (user ceres) may start, stop and restart watch-audio.service,
+// and no other unit, without a password: that is the quick panel's audio toggle.
+polkit.addRule(function (action, subject) {
+    if (action.id == "org.freedesktop.systemd1.manage-units" &&
+        action.lookup("unit") == "watch-audio.service" &&
+        subject.user == "ceres") {
+        var verb = action.lookup("verb");
+        if (verb == "start" || verb == "stop" || verb == "restart") {
+            return polkit.Result.YES;
+        }
+    }
+});

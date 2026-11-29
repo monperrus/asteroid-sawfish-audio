@@ -15,7 +15,8 @@ of 0.2; `2` (or no such file) means the image is fixed.
 Both the speaker and the microphone work. The microphone needs nothing beyond
 bringing the sound card up. The speaker additionally needs one manual step per
 playback, until the remaining kernel-side issue described in
-[meta-sawfish-patches/](meta-sawfish-patches/) is resolved.
+[meta-sawfish-patches/](meta-sawfish-patches/) is resolved. Audio can be
+switched off again without a reboot, to save battery, and back on (step 4).
 
 Everything below assumes `adb` access to the watch as root, which is the
 default for `adb shell`, and a host with `fastboot`.
@@ -255,6 +256,68 @@ no `SPKS`, `OCDS` or `CLIPS`. Idle, the amplifier sits powered down with
 
 ---
 
+## Step 4 — Switch audio off and on again (battery)
+
+Steps 1-2 leave the Q6 DSP running for the rest of the uptime. It can be
+stopped and started again without a reboot, which `on-off/` packages as a
+systemd unit:
+
+```sh
+on-off/install.sh                              # installs watch-audio.service, switches audio on
+adb shell 'systemctl stop watch-audio'         # off: PulseAudio stopped, Q6 OFFLINE, rmtfs stopped
+adb shell 'systemctl start watch-audio'        # on again, about 10 s
+adb shell 'sh /usr/local/lib/watch-audio/check.sh 3'   # 3 off/on cycles; ALL PASS
+```
+
+The unit is not enabled: audio is off after every boot until started. Its
+start runs `audio-up.sh` (safe to rerun) and restarts PulseAudio as `ceres`;
+the first start of a boot does the whole bring-up, later ones only boot the
+Q6 again.
+
+How off works, in the kernel this port builds (`kernel/msm` `66cf3d5be07a`):
+`echo 0 > /sys/kernel/boot_adsp/boot` calls `adsp_loader_unload()` →
+`subsystem_put("modem")`, which stops the Q6 when nothing else holds it.
+The APR modem notifier ignores only the first two notifications after
+power-on (`boot_count = 2`, see step 1.3), so this shutdown's
+`SUBSYS_BEFORE_SHUTDOWN` sets the APR modem state back to `DOWN`, and the
+next `echo 1` boots the Q6 again through `subsystem_get`. The codec and the
+card stay bound throughout: nothing is unbound (see the next section).
+
+`watch-audio-down`, in order:
+
+1. Writes `/etc/pulse/client.conf.d/50-watch-audio-off.conf`
+   (`autospawn = no`). Otherwise any PulseAudio client (`pactl`, an app
+   checking for the microphone) autospawns `pulseaudio --start`, which opens
+   the card with the DSP off (`ASoC: ... BE open failed -19`) and still lists
+   `source.droid`.
+2. Stops PulseAudio (socket and service, as `ceres`): with the card bound it
+   must not idle-exit (see [Battery](#battery)), and nothing may stream while
+   the DSP goes away.
+3. `echo 0 > /sys/kernel/boot_adsp/boot`, waits for `subsys2` `OFFLINE`
+   (within a second; `pil-q6v5-mss ... Port ... halt timeout` is the only
+   warning).
+4. Stops `lte-rmtfs.service`.
+
+`watch-audio-up` removes the autospawn block again. Both write the state
+(`activating`, `active`, `deactivating`, `inactive`) to `ceres`'s dconf key
+`/desktop/asteroid/quickpanel/watch-audio-state`, for a UI to display: this
+image's Nemo.DBus returns D-Bus variants to QML unconverted, so a QML toggle
+cannot read the unit's `ActiveState` itself.
+
+`on-off/50-watch-audio.rules` lets `ceres` start, stop and restart this one
+unit through polkit, so the UI (the launcher runs as `ceres`) can switch it
+over D-Bus: `org.freedesktop.systemd1.Manager.StartUnit/StopUnit`
+(`"watch-audio.service", "replace"`).
+
+Off stops the Q6 for everything that uses it, including LTE.
+
+Verified on 2026-11-28: three off/on cycles by hand, then `check.sh`
+(as `ceres` through polkit) all pass, each with modem crash count 0, no
+oops, and speaker and microphone working afterwards. Cost measured
+overnight, see [Battery](#battery).
+
+---
+
 ## Two things that must never be done
 
 - **Never write to `/sys/bus/platform/drivers/msm8952-asoc-wcd/unbind`.** The
@@ -307,11 +370,23 @@ With the drop-in the sinks reach `SUSPENDED` and stay there, and playback
 still works — the amplifier comes up normally, because a sink suspended by
 PulseAudio's own idle timeout is resumed automatically.
 
-Two caveats. The segfault itself is still there and still unreported; this
-only stops the daemon walking into it. And the drain the loop caused has not
-yet been separated from the modem's, which `audio-up.sh` also brings up — the
-A/B against the 14.45 %/h baseline is in
-[../battery-tests.md](../battery-tests.md).
+The segfault itself is still there and still unreported; this only stops
+the daemon walking into it.
+
+What audio on costs, with the drop-in, measured with `on-off/power-probe`
+(coulomb counter, 1 mAh steps) overnight on 2026-11-28/29, watch off USB and
+mostly suspended:
+
+| Audio (step 4) | Length | Used | Mean current |
+| --- | --- | --- | --- |
+| off | 1.68 h | 33 mAh | 19.6 mA |
+| on, idle | 0.50 h | 13 mAh | 25.8 mA (24-28 with the 1 mAh step) |
+
+So the whole stack (Q6, rmtfs, PulseAudio with the card) costs about 6 mA
+(±2), some 30 % on top of a sleeping watch: worth switching off when not
+needed (step 4). One cycle only; the probe's phases stretch while the watch
+suspends (`sleep` skips suspended time), and its sampled `current_now` sees
+only the awake moments, so its coulomb means are the numbers to use.
 
 Symptom to recognise: `pactl list short sinks` shows `IDLE` rather than
 `SUSPENDED` with zero clients connected, and `pgrep pulseaudio` returns a
@@ -331,6 +406,7 @@ different PID every time you run it.
 | `extpa-refcount.py` | Parks the machine driver's `quat_mi2s_clk_ref` counter. Debugging only. |
 | `patch-afe-clk-ver.py` | Step 0.2. Patches the devicetree inside a boot image. |
 | `tetris.py` | Generates `tetris.wav`, a chiptune Tetris theme. Stdlib only. |
+| `on-off/` | Step 4. `watch-audio.service` (`watch-audio-up`, `watch-audio-down`), the polkit rule for `ceres`, `install.sh`, `check.sh` (off/on cycles), `power-probe` (what audio on costs). |
 | `pulse/50-asteroid-no-idle-exit.conf` | Stops PulseAudio exiting on idle, which it does by segfaulting. See "Battery". |
 | `meta-sawfish-patches/` | The same fixes as proper AsteroidOS recipe patches; `0012` and `60-i2c.rules` merged upstream as [meta-smartwatch#345](https://github.com/AsteroidOS/meta-smartwatch/pull/345). |
 

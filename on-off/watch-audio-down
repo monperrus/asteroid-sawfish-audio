@@ -1,0 +1,39 @@
+#!/bin/sh
+# Bring the sawfish sound card down: ExecStop of watch-audio.service (root).
+#
+# Stops PulseAudio first (with the card bound it would segfault on idle exit
+# and be respawned forever, and nothing may stream while the DSP goes away),
+# then releases the Q6: `echo 0 > boot_adsp/boot` -> subsystem_put("modem"),
+# which stops it, and the shutdown notification resets the APR modem state so
+# a later `echo 1` boots it again. The card and codec stay bound: unbinding the
+# machine driver oopses (README, "Two things that must never be done").
+# Then stops rmtfs.
+# PulseAudio stays stopped, and clients may not autospawn it, until watch-audio-up.
+set -u
+S=/sys/bus/msm_subsys/devices/subsys2
+# The quick panel's audio toggle reads this dconf key (ceres's dconf).
+set_state() {
+    runuser -u ceres -- env XDG_RUNTIME_DIR=/run/user/1000 DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus \
+        dconf write /desktop/asteroid/quickpanel/watch-audio-state "'$1'" 2>/dev/null || true
+}
+set_state deactivating
+
+# Without this, any PulseAudio client (pactl, the Claude app's audio check)
+# autospawns `pulseaudio --start`, which opens the card with the DSP off and
+# still lists source.droid. watch-audio-up removes it.
+mkdir -p /etc/pulse/client.conf.d
+printf '# Written by watch-audio-down: audio is off, no autospawn.\nautospawn = no\n' \
+    > /etc/pulse/client.conf.d/50-watch-audio-off.conf
+runuser -u ceres -- env XDG_RUNTIME_DIR=/run/user/1000 \
+    systemctl --user stop pulseaudio.socket pulseaudio.service 2>/dev/null
+for p in $(pgrep -x pulseaudio); do kill "$p"; done  # an instance autospawned before the drop-in (BusyBox: no pkill)
+echo 0 > /sys/kernel/boot_adsp/boot
+i=0
+while [ "$(cat $S/state)" != OFFLINE ]; do
+    i=$((i + 1))
+    [ "$i" -ge 30 ] && { echo "watch-audio-down: modem still $(cat $S/state)" >&2; break; }
+    sleep 1
+done
+systemctl stop lte-rmtfs.service
+set_state inactive
+echo "watch-audio-down: modem $(cat $S/state), rmtfs $(systemctl is-active lte-rmtfs.service)"

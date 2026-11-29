@@ -1,0 +1,89 @@
+#!/bin/sh
+# What does audio on cost? Run as root, detached:
+#   systemd-run --unit=audio-power-probe /usr/local/lib/watch-audio/power-probe [PHASE_S] [CYCLES] [WAIT_H]
+#
+# Waits (up to WAIT_H hours, default 12) until the watch is off USB, then
+# alternates watch-audio.service off/on, PHASE_S seconds each (default 1800),
+# CYCLES times (default 2): off, on, off, on cancels a slow drift in usage.
+# Each phase: 60 s to settle, then the coulomb counter (bms/charge_now, mAh,
+# 1 mAh steps) at both ends gives the mean current; bms/current_now (uA) is
+# sampled every 20 s and its mean printed as a cross-check (biased high when
+# the watch suspends: samples are only taken while it is awake; `sleep` does
+# not count suspended time either, so phases then run longer than PHASE_S).
+# A phase during which USB appears is marked invalid. Restores the unit's
+# state at the end. Results, readable over BLE (remote / = /home/ceres):
+#   /home/ceres/audio-power.csv          t,phase,status,usb,charge_now,current_now
+#   /home/ceres/audio-power-summary.txt  one line per phase, then the verdict
+set -u
+# `power-probe --verdict FILE` only prints the verdict of a summary file (for testing).
+if [ "${1:-}" = --verdict ]; then
+    MODE=verdict
+else
+    MODE=probe
+fi
+PS=/sys/class/power_supply
+PHASE_S=${1:-1800}
+CYCLES=${2:-2}
+WAIT_H=${3:-12}
+CSV=/home/ceres/audio-power.csv
+SUM=/home/ceres/audio-power-summary.txt
+rd() { cat "$1" 2>/dev/null || echo NA; }
+# Mean mA per phase kind (field 8 of a phase line) over the valid phases.
+verdict_of() {
+    awk '/valid=yes/ { split($1, a, /[0-9]/); sum[a[1]] += $8; n[a[1]]++ }
+         END { if (n["on"] && n["off"]) printf "verdict: on %.1f mA, off %.1f mA, audio on costs %.1f mA\n",
+               sum["on"] / n["on"], sum["off"] / n["off"], sum["on"] / n["on"] - sum["off"] / n["off"];
+               else print "verdict: not enough valid phases" }' "$1"
+}
+now() { date +%s; }
+
+if [ "$MODE" = verdict ]; then
+    verdict_of "$2"
+    exit 0
+fi
+
+echo "t,phase,status,usb,charge_now,current_now" > "$CSV"
+echo "audio power probe, phases of ${PHASE_S}s, ${CYCLES} cycles; started $(date -Iseconds)" > "$SUM"
+chmod 644 "$CSV" "$SUM"
+
+deadline=$(( $(now) + WAIT_H * 3600 ))
+while [ "$(rd $PS/usb/present)" = 1 ]; do
+    [ "$(now)" -ge "$deadline" ] && { echo "gave up: on USB for ${WAIT_H} h" >> "$SUM"; exit 1; }
+    sleep 60
+done
+echo "off USB at $(date -Iseconds)" >> "$SUM"
+
+was=$(systemctl is-active watch-audio.service)
+c=1
+while [ "$c" -le "$CYCLES" ]; do
+    for phase in off on; do
+        if [ "$phase" = on ]; then
+            systemctl start watch-audio.service
+        else
+            systemctl stop watch-audio.service
+        fi
+        sleep 60
+        t0=$(now)
+        q0=$(rd $PS/bms/charge_now)
+        valid=yes
+        while [ $(( $(now) - t0 )) -lt "$PHASE_S" ]; do
+            usb=$(rd $PS/usb/present)
+            [ "$usb" = 1 ] && valid=no
+            echo "$(now),$phase$c,$(rd $PS/battery/status),$usb,$(rd $PS/bms/charge_now),$(rd $PS/bms/current_now)" >> "$CSV"
+            sleep 20
+        done
+        t1=$(now)
+        q1=$(rd $PS/bms/charge_now)
+        # charge_now is in mAh (410 of charge_full 415 on 2026-11-28), current_now in uA:
+        # mean mA from the coulomb counter, and the mean |current_now| of the phase as a cross-check
+        isamp=$(awk -F, -v p="$phase$c" '$2 == p && $6 != "NA" { s += ($6 < 0 ? -$6 : $6); n++ } END { printf "%.1f", n ? s / n / 1000 : 0 }' "$CSV")
+        awk -v p="$phase$c" -v q0="$q0" -v q1="$q1" -v t0="$t0" -v t1="$t1" -v ok="$valid" -v is="$isamp" \
+            'BEGIN { h = (t1 - t0) / 3600; printf "%-5s %5.2f h  used %4d mAh  mean %5.1f mA  sampled %5.1f mA  valid=%s\n", p, h, q0 - q1, (q0 - q1) / h, is, ok }' >> "$SUM"
+    done
+    c=$((c + 1))
+done
+
+if [ "$was" = active ]; then systemctl start watch-audio.service; else systemctl stop watch-audio.service; fi
+verdict=$(verdict_of "$SUM")
+echo "$verdict" >> "$SUM"
+echo "finished $(date -Iseconds); unit restored to $was" >> "$SUM"

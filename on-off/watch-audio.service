@@ -1,0 +1,14 @@
+# /etc/systemd/system/watch-audio.service
+# Sound card on (start) and off (stop), switched from the quick panel's audio
+# toggle; not enabled at boot. ceres may start/stop it: 50-watch-audio.rules.
+[Unit]
+Description=Watch audio: sound card and Q6 DSP up (stop: down, to save battery)
+After=user@1000.service
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/usr/local/lib/watch-audio/watch-audio-up
+ExecStop=/usr/local/lib/watch-audio/watch-audio-down
+TimeoutStartSec=120
+TimeoutStopSec=60
