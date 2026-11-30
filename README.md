@@ -334,6 +334,41 @@ overnight, see [Battery](#battery).
   codec can never re-register until reboot. Only ever bind devices that are
   currently unbound.
 
+## Shared with LTE: one Q6 core, one firmware, one `rmtfs`
+
+On this SoC (MSM8909) there is no separate audio DSP. The audio DSP runs on
+the same Qualcomm Q6 core as the LTE modem, from the same firmware image.
+Audio and LTE ([asteroid-sawfish-lte](https://github.com/monperrus/asteroid-sawfish-lte))
+therefore share every piece below the sound card:
+
+| Shared piece | What it is | Audio uses it | LTE uses it |
+|---|---|---|---|
+| the Q6 core, kernel subsystem `modem` (`/sys/bus/msm_subsys/devices/subsys2`) | runs the modem image, audio DSP included | booted by `echo 1 > /sys/kernel/boot_adsp/boot` | held powered by `lte-modem.service` (`/dev/subsys_modem` open) |
+| the firmware in `/lib/firmware` (`mba.mbn`, `modem.*`) | copied from the stock `modem` partition, removed at boot | armed by `audio-up.sh` (`lte-modem-arm`) | armed by `lte-modem.service`, disarmed when it stops |
+| `rmtfs` (`lte-rmtfs.service`) | the EFS storage server the Q6 needs | started first by `audio-up.sh`, stopped by `watch-audio-down` | the first unit of the LTE chain |
+
+What follows from that:
+
+- **`subsys2` `ONLINE` does not mean LTE.** With audio on and every LTE unit
+  stopped, the "modem" is up: it is the audio DSP. Battery logs that record
+  the modem state (`battery-logger`'s `ctx.modem`) read the same way.
+- **Never stop `lte-rmtfs` on its own while audio is on.** It pulls the EFS
+  server from under a live Q6. To turn audio off use `systemctl stop
+  watch-audio`, which stops PulseAudio, the Q6, then `rmtfs`, in that order.
+  (`systemctl stop lte-rmtfs` is how the LTE side tears its chain down; with
+  audio on it takes audio's `rmtfs` too.)
+- **Audio must be the one that boots the Q6.** The codec probe waits for the
+  ADSP loader's own boot (step 1.3); if LTE booted the Q6 earlier in the same
+  uptime, the `boot_adsp` write is a silent no-op and the sound card never
+  appears until a reboot. So: audio first, then LTE, if both are wanted.
+  Whether LTE then works on the Q6 that audio booted, and what stopping one
+  does to the other, is not verified.
+- **The Q6 goes `OFFLINE` only when nobody holds it**: audio releases it with
+  `echo 0 > /sys/kernel/boot_adsp/boot`, LTE by closing `/dev/subsys_modem`.
+- **Firmware armed is not the same as the Q6 running**: `watch-audio-down`
+  leaves `/lib/firmware` armed; `lte-firmware-disarm.service` removes it at
+  the next boot.
+
 ---
 
 ## Battery
