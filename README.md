@@ -329,8 +329,9 @@ stop's LTE check (`lte-modem.service`, `lte-bearer.service`).
 
 Verified on 2026-12-13: `watch-audio-ensure` with the unit down, exit 0 after
 11 s; with nothing playing the unit stopped 3 min 52 s later (180 s plus up to
-two 30 s timer periods); a paused Local Music track keeps the unit up (its
-stream stays uncorked).
+two 30 s timer periods). A paused Local Music track keeps its stream (uncorked),
+so Local Music itself stops a track paused for 3 min, and the card goes down
+3–4 min after that.
 
 Verified on 2026-11-28: three off/on cycles by hand, then `check.sh`
 (as `ceres` through polkit) all pass, each with modem crash count 0, no
