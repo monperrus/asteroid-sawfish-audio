@@ -1,0 +1,37 @@
+#!/bin/sh
+# Sound off when idle: stop watch-audio.service once PulseAudio has had no stream,
+# playing or paused (sink-input) or recording (source-output), for IDLE seconds,
+# and LTE (which shares the Q6) is not running.
+# Run as ceres every 30 s by watch-audio-idle.timer. Usage: watch-audio-idle [IDLE]   (default 180)
+set -u
+idle=${1:-180}
+unit=watch-audio.service
+mark=${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/watch-audio-idle   # when the silence began
+
+if ! systemctl is-active -q "$unit"; then
+	rm -f "$mark"
+	exit 0
+fi
+# Down stops the Q6 for LTE too (asteroid-sawfish-lte): never while LTE runs.
+for lte in lte-modem.service lte-bearer.service; do
+	if systemctl is-active -q "$lte"; then
+		rm -f "$mark"
+		exit 0
+	fi
+done
+streams() {
+	# A PulseAudio that does not answer while the unit is active is still coming up: busy.
+	pactl list short "$1" 2>/dev/null || echo busy
+}
+if [ -n "$(streams sink-inputs)$(streams source-outputs)" ]; then
+	rm -f "$mark"
+	exit 0
+fi
+now=$(date +%s)
+[ -s "$mark" ] || echo "$now" >"$mark"
+since=$(cat "$mark")
+if [ $((now - since)) -ge "$idle" ]; then
+	rm -f "$mark"
+	echo "watch-audio-idle: no stream for $((now - since)) s, sound card off"
+	systemctl stop "$unit"
+fi

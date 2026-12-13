@@ -1,0 +1,31 @@
+#!/bin/sh
+# Sound on demand: bring the sound card (watch-audio.service) up if it is down and
+# wait until PulseAudio answers. Run as ceres by an app before it plays or records.
+# Usage: watch-audio-ensure [TIMEOUT_SECONDS]   (default 30)
+# Exit 0: PulseAudio is up. 2: the quick panel's sound switch is off (the
+# dconf key /desktop/asteroid/quickpanel/sound-off), nothing started. 1: failed.
+set -u
+timeout=${1:-30}
+unit=watch-audio.service
+
+if [ "$(dconf read /desktop/asteroid/quickpanel/sound-off 2>/dev/null)" = true ]; then
+	echo "watch-audio-ensure: sound is off (quick panel)" >&2
+	exit 2
+fi
+systemctl is-active -q "$unit" && pactl info >/dev/null 2>&1 && exit 0
+
+# polkit lets ceres start this unit (50-watch-audio.rules); start returns once the
+# oneshot has run, about 13 s from down.
+if ! timeout "$timeout" systemctl start "$unit"; then
+	echo "watch-audio-ensure: $unit did not start within ${timeout}s" >&2
+	exit 1
+fi
+i=0
+until pactl info >/dev/null 2>&1; do
+	i=$((i + 1))
+	if [ "$i" -ge 20 ]; then
+		echo "watch-audio-ensure: $unit is up but PulseAudio does not answer" >&2
+		exit 1
+	fi
+	sleep 0.5
+done

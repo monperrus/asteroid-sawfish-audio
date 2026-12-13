@@ -1,0 +1,13 @@
+# ~/.config/systemd/user/watch-audio-idle.timer (ceres). Every 30 s of uptime: a
+# monotonic timer, so it never wakes the watch from suspend; watch-audio-idle counts
+# the silence in wall-clock time, so time spent suspended counts too.
+[Unit]
+Description=Watch audio: check for idle every 30 s
+
+[Timer]
+OnBootSec=60
+OnUnitActiveSec=30
+AccuracySec=30
+
+[Install]
+WantedBy=timers.target

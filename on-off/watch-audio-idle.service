@@ -1,0 +1,7 @@
+# ~/.config/systemd/user/watch-audio-idle.service (ceres): sound card off after 3 min without a stream.
+[Unit]
+Description=Watch audio: power the sound card down when idle
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/lib/watch-audio/watch-audio-idle 180

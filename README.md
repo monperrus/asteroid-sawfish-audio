@@ -307,14 +307,25 @@ cannot read the unit's `ActiveState` itself.
 `on-off/50-watch-audio.rules` lets `ceres` start, stop and restart this one
 unit through polkit, so the UI (the launcher runs as `ceres`) can switch it
 over D-Bus: `org.freedesktop.systemd1.Manager.StartUnit/StopUnit`
-(`"watch-audio.service", "replace"`). A quick-panel tile doing this (swipe
-down from the watchface, microphone tile on the slider's second page) is in
-the launcher branch
-[`audio-toggle`](https://github.com/monperrus/asteroid-launcher/tree/audio-toggle)
-of monperrus/asteroid-launcher (`src/qml/quickpanel/QuickPanel.qml`,
-`audioToggleComponent`).
+(`"watch-audio.service", "replace"`).
 
-Off stops the Q6 for everything that uses it, including LTE.
+Sound on demand: the card is up only while something uses it.
+
+- `on-off/watch-audio-ensure [TIMEOUT]` (as `ceres`), for apps to run before
+  they play or record: starts the unit when it is down and waits until
+  PulseAudio answers (about 13 s). Exit 0 up, 1 failed, 2 sound switched off:
+  `ceres`'s dconf key `/desktop/asteroid/quickpanel/sound-off` is `true`, and
+  nothing is started.
+- `on-off/watch-audio-idle` with `watch-audio-idle.timer` (`ceres`'s user
+  units, every 30 s): stops the unit after 3 min with no sink-input (a paused
+  track counts) and no source-output, unless LTE runs.
+- The switch is the sound tile in
+  [asteroid-launcher-ruby](https://github.com/monperrus/asteroid-launcher-ruby)'s
+  quick panel: a tap sets `sound-off` and stops the unit, or clears it.
+- `on-off/tests/test-on-demand.sh` checks both scripts on the host.
+
+Off stops the Q6 for everything that uses it, including LTE: hence the idle
+stop's LTE check (`lte-modem.service`, `lte-bearer.service`).
 
 Verified on 2026-11-28: three off/on cycles by hand, then `check.sh`
 (as `ceres` through polkit) all pass, each with modem crash count 0, no
