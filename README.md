@@ -327,6 +327,11 @@ Sound on demand: the card is up only while something uses it.
 Off stops the Q6 for everything that uses it, including LTE: hence the idle
 stop's LTE check (`lte-modem.service`, `lte-bearer.service`).
 
+Verified on 2026-12-13: `watch-audio-ensure` with the unit down, exit 0 after
+11 s; with nothing playing the unit stopped 3 min 52 s later (180 s plus up to
+two 30 s timer periods); a paused Local Music track keeps the unit up (its
+stream stays uncorked).
+
 Verified on 2026-11-28: three off/on cycles by hand, then `check.sh`
 (as `ceres` through polkit) all pass, each with modem crash count 0, no
 oops, and speaker and microphone working afterwards. Cost measured
