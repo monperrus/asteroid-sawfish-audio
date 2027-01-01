@@ -8,7 +8,7 @@ here=$(cd "$(dirname "$0")" && pwd)
 lib=/usr/local/lib/watch-audio
 [ "$(adb get-state 2>/dev/null)" = device ] || { echo "install: no watch on adb" >&2; exit 1; }
 
-adb shell "mkdir -p $lib/pulse /etc/polkit-1/rules.d"
+adb shell "umask 022; mkdir -p $lib/pulse /etc/polkit-1/rules.d"
 adb push "$here/watch-audio-up" "$here/watch-audio-down" "$here/watch-audio-ensure" "$here/watch-audio-idle" "$here/tfa-mark-cold" \
     "$here/check.sh" "$here/power-probe" \
     "$here/../audio-up.sh" "$lib/" >/dev/null
@@ -19,6 +19,7 @@ adb shell "mkdir -p /home/ceres/.config/systemd/user"
 adb push "$here/watch-audio-idle.service" "$here/watch-audio-idle.timer" /home/ceres/.config/systemd/user/ >/dev/null
 # this adbd exits 0 whatever the command did: check the printed state instead
 state=$(adb shell "chown -R root:root $lib /etc/systemd/system/watch-audio.service /etc/polkit-1/rules.d/50-watch-audio.rules
+  chmod -R go-w $lib  # adb push gives everyone the owner's rights, and root runs these
   chmod 755 $lib/watch-audio-up $lib/watch-audio-down $lib/watch-audio-ensure $lib/watch-audio-idle $lib/tfa-mark-cold $lib/power-probe
   chown ceres:ceres /home/ceres/.config/systemd/user/watch-audio-idle.service /home/ceres/.config/systemd/user/watch-audio-idle.timer
   runuser -u ceres -- env XDG_RUNTIME_DIR=/run/user/1000 systemctl --user daemon-reload
