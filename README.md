@@ -12,10 +12,8 @@ The devicetree fix and the i2c udev rule are **merged upstream** as
 Step 0 below is only for older images. Check with the `od` command at the end
 of 0.2; `2` (or no such file) means the image is fixed.
 
-Both the speaker and the microphone work. The microphone needs nothing beyond
-bringing the sound card up. The speaker additionally needs one manual step per
-playback, until the remaining kernel-side issue described in
-[meta-sawfish-patches/](meta-sawfish-patches/) is resolved. Audio can be
+Both the speaker and the microphone work once the sound card is up (step 1; the
+speaker needs step 4's unit from the second time on, see step 3). Audio can be
 switched off again without a reboot, to save battery, and back on (step 4).
 
 Everything below assumes `adb` access to the watch as root, which is the
@@ -106,7 +104,7 @@ There is no sound card after boot. It has to be created, and the order
 matters.
 
 ```sh
-adb push audio-up.sh alsa-ctl.py tfa-status.py tfa-speakerboost.py play-tetris.sh /tmp/
+adb push audio-up.sh alsa-ctl.py tfa-status.py play-tetris.sh /tmp/
 adb shell 'chmod 0755 /tmp/*.sh /tmp/*.py; /tmp/audio-up.sh'
 ```
 
@@ -200,20 +198,33 @@ adb push tetris.wav /var/lib/audio-test/
 adb shell 'su ceres -c "/tmp/play-tetris.sh 55%"'
 ```
 
-`play-tetris.sh` starts the file playing, waits two seconds for the backend to
-start clocking the amplifier, then runs `tfa-speakerboost.py`, which is the
-manual step: it sets the amplifier's `SBSL` (SpeakerBoost startup) bit over
-i2c and restores `SYS_CTRL` when the song ends.
+### When the speaker is silent: a warm amplifier
 
-That bit is needed because the vendor HAL only attempts SpeakerBoost startup
-once, at `adev_open`, when no stream and therefore no bit clock exists. It
-never retries, so the amplifier stays configured but switched off. Setting
-`SBSL` while a stream is running brings the output stage up.
+The amplifier's output stage switches on only when its `SBSL` (SpeakerBoost
+startup) bit is set. The vendor HAL sets it at the end of its complete start,
+after loading the speaker model, and it runs that start only when it opens a
+stream and finds the amplifier cold (status bit `ACS`; it then logs
+`coldstart`). The amplifier was cold at the first start of the card after a
+boot. When the card is stopped and started again, the HAL clears `SBSL`, finds the
+amplifier warm, and plays into an output stage that is off.
 
-The amplifier latches `SBSL` until it powers down, so the script's write-back
-may not clear it immediately; it reports when that happens. The amplifier
-powers itself down when playback stops, which clears the bit, so no cleanup
-is needed.
+So `watch-audio-down` (step 4) runs `on-off/tfa-mark-cold` before it stops
+PulseAudio: with silence playing, to give the amplifier its clock, it puts the
+amplifier's DSP in reset and marks it cold (1 in the DSP's I/O register
+`0x8100`). At the next start of the card the HAL does the rest by itself, and
+`SBSL` stays set for every stream until PulseAudio is restarted.
+
+Two ways that fail: marking without the reset, as the running DSP program
+clears the bit again; and marking right after PulseAudio started, as the
+HAL is then using the amplifier too, which left it misconfigured.
+
+Measured on 2027-01-01 with silent streams, from the amplifier's registers:
+off in 2 of 2 streams after a card restart without it; `check.sh` with it, on
+after 6 of 6 restarts. Not listened to in this form: the registers are
+the same as when the speaker was heard with `SBSL` set by hand.
+
+If PulseAudio was restarted by other means, or the watch rebooted with the
+amplifier warm, stop and start `watch-audio` once.
 
 To play anything else, pass the file:
 
@@ -221,13 +232,14 @@ To play anything else, pass the file:
 adb shell 'su ceres -c "/tmp/play-tetris.sh 55% /var/lib/audio-test/other.wav"'
 ```
 
-### Keep the volume moderate
+### Volume
 
-SpeakerBoost is the speaker's excursion and thermal protection. Setting
-`SBSL` by hand starts the amplifier without verifying that the speaker model
-from `/system/etc/Tfa98xx.cnt` is resident, so the protection state is
-unknown. Runs of 15 to 30 seconds at 15% to 60% volume produced no fault of
-any kind, but treat high volume as untested.
+SpeakerBoost is the speaker's excursion and thermal protection. After
+a cold start the HAL loads the speaker model from
+`/system/etc/Tfa98xx.cnt` itself before it switches the output on.
+`tfa-speakerboost.py` sets `SBSL` by hand instead, without knowing whether the
+model is loaded: a diagnostic, for moderate volumes only. Runs of 15 to 30 seconds at
+15% to 60% volume produced no fault; high volume is untested.
 
 ### Checking the amplifier
 
@@ -285,18 +297,20 @@ card stay bound throughout: nothing is unbound (see the next section).
 
 `watch-audio-down`, in order:
 
-1. Writes `/etc/pulse/client.conf.d/50-watch-audio-off.conf`
+1. Marks the amplifier cold with `tfa-mark-cold` (step 3; about 3 s, no wait if a
+   stream is playing).
+2. Writes `/etc/pulse/client.conf.d/50-watch-audio-off.conf`
    (`autospawn = no`). Otherwise any PulseAudio client (`pactl`, an app
    checking for the microphone) autospawns `pulseaudio --start`, which opens
    the card with the DSP off (`ASoC: ... BE open failed -19`) and still lists
    `source.droid`.
-2. Stops PulseAudio (socket and service, as `ceres`): with the card bound it
+3. Stops PulseAudio (socket and service, as `ceres`): with the card bound it
    must not idle-exit (see [Battery](#battery)), and nothing may stream while
    the DSP goes away.
-3. `echo 0 > /sys/kernel/boot_adsp/boot`, waits for `subsys2` `OFFLINE`
+4. `echo 0 > /sys/kernel/boot_adsp/boot`, waits for `subsys2` `OFFLINE`
    (within a second; `pil-q6v5-mss ... Port ... halt timeout` is the only
    warning).
-4. Stops `lte-rmtfs.service`.
+5. Stops `lte-rmtfs.service`.
 
 `watch-audio-up` removes the autospawn block again. Both write the state
 (`activating`, `active`, `deactivating`, `inactive`) to `ceres`'s dconf key
@@ -456,8 +470,9 @@ different PID every time you run it.
 | File | What it does |
 | --- | --- |
 | `audio-up.sh` | Step 1. Brings the card up from a fresh boot. Run as root. |
-| `play-tetris.sh` | Step 3. Plays a file, including the `SBSL` step. Run as `ceres`. |
-| `tfa-speakerboost.py` | Sets the amplifier's `SBSL` bit during playback, then restores `SYS_CTRL`. |
+| `play-tetris.sh` | Step 3. Plays a file. Run as `ceres`. |
+| `on-off/tfa-mark-cold` | Step 3. Makes the vendor HAL start the amplifier in full at the next card start. `watch-audio-down` runs it. |
+| `tfa-speakerboost.py` | Diagnostic. Sets the amplifier's `SBSL` bit during playback, then restores `SYS_CTRL`. |
 | `tfa-status.py` | Reads the amplifier status flags over i2c, read-only. |
 | `alsa-ctl.py` | List/get/set ALSA mixer controls by raw ioctl. The image ships no `amixer`. |
 | `extpa-refcount.py` | Parks the machine driver's `quat_mi2s_clk_ref` counter. Debugging only. |

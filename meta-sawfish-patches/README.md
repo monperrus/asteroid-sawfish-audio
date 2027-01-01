@@ -95,27 +95,11 @@ That is for a meta-smartwatch checkout older than #345. On a current one,
 `0012` and `60-i2c.rules` are already there: copy only `0013` and add only it
 to `SRC_URI`.
 
-## Known remaining gap
+## No kernel change is needed for the speaker
 
-Even with all three applied, the amplifier's SpeakerBoost startup does not
-complete on its own, so the speaker still needs one manual step per playback
-(see `../README.md`). The vendor HAL only attempts SpeakerBoost startup at
-`adev_open`, when no stream is running, and it needs a bit clock at that
-moment. The `Initial external PA` mixer control exists to provide exactly
-that: its enable path calls `msm_q6_enable_mi2s_clocks()`, which calls
-`afe_port_start()` on `AFE_PORT_ID_QUATERNARY_MI2S_RX` with `ws_src = 1`
-(internal, i.e. master), with no PCM stream needed.
-
-That path was measured on hardware and **does not produce a bit clock**: with
-the reference count at 0 so the whole enable sequence runs, the control write
-returning success, and the amplifier powered up with its output stage
-disabled, `PLLS` and `CLKS` both stay clear. During a real PCM stream the same
-amplifier reports both asserted. So the mechanism is there and reports
-success, but the clock does not reach the pads.
-
-Why is not yet established, so no patch is proposed for it. Whoever picks this
-up should start by comparing what `msm_quat_mi2s_snd_startup()` does on a real
-backend start against what `msm_external_pa_put()` does, in particular
-`msm_mi2s_sclk_ctl()` and the `snd_soc_dai_set_fmt(cpu_dai,
-SND_SOC_DAIFMT_CBS_CFS)` call that the backend makes only on the 0→1
-reference-count transition.
+The amplifier stayed off after a restart of the sound card because the vendor
+HAL starts it in full only when it is cold; `../on-off/tfa-mark-cold` takes care
+of that from user space (`../README.md`, step 3). The clock is not the cause: the
+`Initial external PA` control does start the port with the DSP's acceptance (every
+AFE command answered 0, 2027-01-01), and the HAL's first attempt, at `adev_open`,
+times out even when the full start that follows with the first stream succeeds.

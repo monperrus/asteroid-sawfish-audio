@@ -1,7 +1,9 @@
 #!/bin/sh
 # Bring the sawfish sound card down: ExecStop of watch-audio.service (root).
 #
-# Stops PulseAudio first (with the card bound it would segfault on idle exit
+# Marks the amplifier cold (tfa-mark-cold) while PulseAudio still has the card,
+# or the speaker is silent after the next start.
+# Then stops PulseAudio (with the card bound it would segfault on idle exit
 # and be respawned forever, and nothing may stream while the DSP goes away),
 # then releases the Q6: `echo 0 > boot_adsp/boot` -> subsystem_put("modem"),
 # which stops it, and the shutdown notification resets the APR modem state so
@@ -17,6 +19,9 @@ set_state() {
         dconf write /desktop/asteroid/quickpanel/watch-audio-state "'$1'" 2>/dev/null || true
 }
 set_state deactivating
+
+# If it fails, only the speaker is affected.
+"$(dirname "$0")/tfa-mark-cold" || echo "watch-audio-down: the speaker will stay silent after the next start" >&2
 
 # Without this, any PulseAudio client (pactl, the Claude app's audio check)
 # autospawns `pulseaudio --start`, which opens the card with the DSP off and

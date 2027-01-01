@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
 """Set the TFA98xx SBSL (SpeakerBoost startup) bit while a stream is running.
 
-The HAL only attempts SpeakerBoost startup at adev_open, when no stream and
-therefore no bit clock exists, so SBSL never gets set and the output stage
-never switches on. This sets it by hand and restores SYS_CTRL afterwards.
+Diagnostic: on-off/tfa-mark-cold has the vendor HAL set it, with the speaker model loaded.
+This sets it by hand and restores SYS_CTRL afterwards.
 Run at low volume: with SBSL set the amplifier runs, and if the speaker model
 is not resident then it runs without excursion/thermal protection.
 """

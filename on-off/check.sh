@@ -27,6 +27,8 @@ while [ "$c" -le "$n" ]; do
     as_ceres systemctl start watch-audio.service
     verdict "cycle $c on (ceres via polkit)" "ONLINE active 1 'active'" \
         "$(cat $S/state) $(systemctl is-active watch-audio.service) $(as_ceres pactl list short sources | grep -c source.droid) $(tile)"
+    verdict "cycle $c on: the amplifier switches on with a stream" 0 \
+        "$(sleep 7; "$(dirname "$0")/tfa-mark-cold" --check >/dev/null 2>&1; echo $?)"
     c=$((c + 1))
 done
 verdict "modem crash_count" 0 "$(cat $S/crash_count)"
