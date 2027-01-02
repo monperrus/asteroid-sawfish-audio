@@ -220,8 +220,9 @@ HAL is then using the amplifier too, which left it misconfigured.
 
 Measured on 2027-01-01 with silent streams, from the amplifier's registers:
 off in 2 of 2 streams after a card restart without it; `check.sh` with it, on
-after 6 of 6 restarts. Not listened to in this form: the registers are
-the same as when the speaker was heard with `SBSL` set by hand.
+after 6 of 6 restarts. Heard by the watch's own microphone on 2027-01-02: a
+sentence played 1.5 s into a stream after a card restart came out whole, from
+its first word.
 
 If PulseAudio was restarted by other means, or the watch rebooted with the
 amplifier warm, stop and start `watch-audio` once.
